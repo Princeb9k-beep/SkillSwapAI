@@ -179,7 +179,9 @@ def _frontend_url(path: str) -> str:
     return f"{base}{path}"
 
 
-def _shell(title: str, intro: str, button_label: str, url: str, footer: str) -> str:
+def _shell(
+    title: str, intro: str, button_label: str, url: str, footer: str, extra_html: str = ""
+) -> str:
     # Matches the app's "Graphite + Serif · Ink" theme. Email clients don't load
     # webfonts reliably, so the serif uses Georgia (near-universally available)
     # and the accent is the ink-blue used across the product. All styles inline.
@@ -194,7 +196,7 @@ def _shell(title: str, intro: str, button_label: str, url: str, footer: str) -> 
       <div style="background:#ffffff;border:1px solid #e5e5e8;border-radius:10px;padding:28px;">
         <h1 style="font-family:{serif};font-size:20px;line-height:1.25;margin:0 0 12px;color:#161618;">{title}</h1>
         <p style="font-size:15px;line-height:1.55;color:#4b4d55;margin:0 0 22px;">{intro}</p>
-        <a href="{url}" style="display:inline-block;background:#2e4a76;color:#ffffff;text-decoration:none;font-weight:600;padding:12px 20px;border-radius:10px;font-size:15px;">{button_label}</a>
+        {extra_html}        <a href="{url}" style="display:inline-block;background:#2e4a76;color:#ffffff;text-decoration:none;font-weight:600;padding:12px 20px;border-radius:10px;font-size:15px;">{button_label}</a>
         <p style="font-size:13px;color:#6f7178;margin:22px 0 0;line-height:1.55;">Or paste this link into your browser:<br><span style="color:#2e4a76;word-break:break-all;">{url}</span></p>
       </div>
       <p style="font-size:12px;color:#8a8f98;margin:18px 0 0;">{footer}</p>
@@ -266,3 +268,100 @@ async def send_password_reset_email(to: str, name: str | None, token: str) -> bo
         "If you didn't request a password reset, you can safely ignore this email — your password won't change.",
     )
     return await send_email(to, "Reset your SkillSwap AI password", text, html)
+
+
+# --- Weekly digest -------------------------------------------------------
+
+def _digest_stat(value: str, label: str) -> str:
+    return (
+        '<td style="padding:0 6px 0 0;width:33%;vertical-align:top;">'
+        '<div style="background:#f3f5f9;border-radius:10px;padding:12px 10px;text-align:center;">'
+        f'<div style="font-family:Georgia,serif;font-size:22px;font-weight:700;color:#161618;">{value}</div>'
+        f'<div style="font-size:12px;color:#6f7178;margin-top:2px;">{label}</div>'
+        "</div></td>"
+    )
+
+
+def render_digest(user, digest: dict, unsubscribe_url: str) -> tuple[str, str, str]:
+    """Return (subject, text, html) for a user's weekly digest. All user-provided
+    strings (names) are HTML-escaped."""
+    from html import escape
+
+    name = (user.name or "").strip()
+    greeting = f"Hi {escape(name)}," if name else "Hi,"
+    streak = digest["streak"]
+    subject = (
+        f"Your week on SkillSwap AI — {streak}-day streak"
+        if streak
+        else "Your week on SkillSwap AI"
+    )
+
+    lines: list[str] = []
+    if digest["unread_messages"]:
+        n = digest["unread_messages"]
+        lines.append(f"You have {n} unread message{'s' if n != 1 else ''} waiting.")
+    if digest["pending_orders"]:
+        n = digest["pending_orders"]
+        lines.append(f"{n} marketplace order{'s' if n != 1 else ''} need{'s' if n == 1 else ''} your confirmation.")
+    if not streak:
+        lines.append("Start a new streak today — one short lesson is all it takes.")
+
+    stats = (
+        '<table role="presentation" cellpadding="0" cellspacing="0" style="width:100%;margin:0 0 20px;"><tr>'
+        + _digest_stat(str(streak), "day streak")
+        + _digest_stat(f"{digest['week_xp']:,}", escape(digest["week_label"]))
+        + _digest_stat(str(digest["level"]), "level")
+        + "</tr></table>"
+    )
+    notes = "".join(
+        f'<p style="font-size:14px;line-height:1.5;color:#161618;margin:0 0 8px;">{escape(line)}</p>'
+        for line in lines
+    )
+    matches_html = ""
+    if digest["matches"]:
+        items = "".join(
+            '<li style="margin:0 0 6px;">'
+            f'<strong>{escape(m["name"])}</strong> '
+            f'<span style="color:#2e4a76;">· {int(m["compatibility"])}% match</span></li>'
+            for m in digest["matches"]
+        )
+        matches_html = (
+            '<p style="font-size:13px;font-weight:600;text-transform:uppercase;letter-spacing:.04em;'
+            'color:#6f7178;margin:16px 0 8px;">Top matches for you</p>'
+            f'<ul style="font-size:14px;line-height:1.45;color:#161618;padding-left:18px;margin:0 0 20px;">{items}</ul>'
+        )
+
+    url = _frontend_url("/")
+    html = _shell(
+        "Your week in review",
+        f"{greeting} here's where you stand — and what's waiting for you.",
+        "Open SkillSwap AI",
+        url,
+        "You're getting this weekly recap because it's on in your Settings. "
+        f'<a href="{unsubscribe_url}" style="color:#6f7178;">Unsubscribe from the weekly digest</a>.',
+        extra_html=stats + notes + matches_html,
+    )
+
+    text_lines = [
+        f"{'Hi ' + name + ',' if name else 'Hi,'} here's your week on SkillSwap AI.",
+        "",
+        f"Streak: {streak} days · {digest['week_label']}: {digest['week_xp']:,} · Level {digest['level']}",
+        *lines,
+    ]
+    if digest["matches"]:
+        text_lines += ["", "Top matches for you:"] + [
+            f"- {m['name']} ({int(m['compatibility'])}% match)" for m in digest["matches"]
+        ]
+    text_lines += ["", url, "", f"Unsubscribe: {unsubscribe_url}"]
+    return subject, "\n".join(text_lines), html
+
+
+def digest_unsubscribe_url(token: str) -> str:
+    return _frontend_url(f"/unsubscribe?token={token}")
+
+
+async def send_digest_email(user, digest: dict, unsubscribe_token: str) -> str | None:
+    """Send the weekly digest; return None on success or an error string."""
+    subject, text, html = render_digest(user, digest, digest_unsubscribe_url(unsubscribe_token))
+    return await send_email_result(user.email, subject, text, html)
+

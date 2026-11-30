@@ -1,8 +1,8 @@
 // Marketplace (spec §3.7): list paid tutoring/courses/templates, book them, and
-// track orders. Payment capture is not wired yet (needs Stripe) — bookings are
-// recorded as requests and a banner makes that explicit.
+// track orders. With Stripe on, sellers set up payouts (Stripe Connect) and
+// buyers pay at Checkout; without it, bookings are recorded as requests.
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api } from "../api/client.js";
 import { useApp } from "../context/AppContext.jsx";
 import { ErrorBanner, EmptyState } from "../components/States.jsx";
@@ -89,21 +89,78 @@ function CreateListing({ onCreated }) {
   );
 }
 
+// Seller payout setup (Stripe Connect Express). Only shown when payments are on.
+function PayoutsCard({ payouts }) {
+  const { notify } = useApp();
+  const [busy, setBusy] = useState(false);
+
+  async function go(fn) {
+    setBusy(true);
+    try {
+      const res = await fn();
+      window.location.assign(res.url);
+    } catch (err) {
+      notify(err.message, "error");
+      setBusy(false);
+    }
+  }
+
+  if (payouts.payouts_enabled) {
+    return (
+      <div className="card payouts-card">
+        <div>
+          <h3>Payouts active</h3>
+          <p className="muted">
+            Buyers pay at checkout and your share lands in your bank automatically.
+          </p>
+        </div>
+        <button className="btn" disabled={busy} onClick={() => go(api.payoutsDashboard)}>
+          {busy ? "Opening…" : "Earnings & payouts"}
+        </button>
+      </div>
+    );
+  }
+  return (
+    <div className="card payouts-card">
+      <div>
+        <h3>{payouts.connected ? "Finish setting up payouts" : "Get paid for what you teach"}</h3>
+        <p className="muted">
+          Connect a bank account through Stripe to sell paid sessions and courses. You
+          keep 85% of every sale.
+        </p>
+      </div>
+      <button className="btn btn-primary" disabled={busy} onClick={() => go(api.payoutsOnboard)}>
+        {busy ? "Redirecting…" : payouts.connected ? "Continue setup" : "Set up payouts"}
+      </button>
+    </div>
+  );
+}
+
 function OrderRow({ o, role, onUpdate }) {
   return (
     <div className="card order-row">
       <div className="row-between">
         <strong>{o.listing_title}</strong>
-        <span className={`badge status-${o.status}`}>{o.status}</span>
+        <span className="order-badges">
+          {o.paid && <span className="badge status-paid">paid</span>}
+          <span className={`badge status-${o.awaiting_payment ? "awaiting" : o.status}`}>
+            {o.awaiting_payment ? "awaiting payment" : o.status}
+          </span>
+        </span>
       </div>
       <p className="muted">
         {money(o.price_cents)}
         {role === "seller" && ` · you net ${money(o.seller_net_cents)} (fee ${money(o.commission_cents)})`}
       </p>
       <div className="community-actions">
-        {role === "seller" && o.status === "requested" && (
+        {role === "seller" && o.status === "requested" && !o.awaiting_payment && (
           <button className="btn btn-primary" onClick={() => onUpdate(o.id, "confirmed")}>
             Confirm
+          </button>
+        )}
+        {role === "seller" && o.status === "requested" && !o.awaiting_payment && (
+          <button className="btn btn-ghost" onClick={() => onUpdate(o.id, "cancelled")}>
+            {o.paid ? "Decline & refund" : "Decline"}
           </button>
         )}
         {role === "seller" && o.status === "confirmed" && (
@@ -113,7 +170,7 @@ function OrderRow({ o, role, onUpdate }) {
         )}
         {role === "buyer" && o.status === "requested" && (
           <button className="btn btn-danger" onClick={() => onUpdate(o.id, "cancelled")}>
-            Cancel
+            {o.paid ? "Cancel & refund" : "Cancel"}
           </button>
         )}
       </div>
@@ -125,30 +182,65 @@ export default function Marketplace() {
   const { notify } = useApp();
   const [listings, setListings] = useState([]);
   const [orders, setOrders] = useState({ as_buyer: [], as_seller: [] });
+  const [payouts, setPayouts] = useState({ payments_enabled: false });
   const [status, setStatus] = useState("loading");
   const [error, setError] = useState(null);
+  const handledReturn = useRef(false);
 
   async function load() {
     setStatus("loading");
     setError(null);
     try {
-      const [l, o] = await Promise.all([api.getListings(), api.getOrders()]);
+      const [l, o, p] = await Promise.all([
+        api.getListings(),
+        api.getOrders(),
+        api.payoutsStatus().catch(() => ({ payments_enabled: false })),
+      ]);
       setListings(l);
       setOrders(o);
+      setPayouts(p);
       setStatus("ready");
     } catch (err) {
       setError(err.message);
       setStatus("error");
     }
   }
+
+  // Returning from Stripe Checkout or payout onboarding.
   useEffect(() => {
-    load();
+    if (handledReturn.current) return;
+    handledReturn.current = true;
+    const params = new URLSearchParams(window.location.search);
+    const checkout = params.get("checkout");
+    const order = params.get("order");
+    const payoutsReturn = params.get("payouts");
+    if (!checkout && !payoutsReturn) {
+      load();
+      return;
+    }
+    window.history.replaceState(null, "", window.location.pathname);
+    (async () => {
+      if (checkout === "success") {
+        notify("Payment received — the seller will confirm your booking.", "success");
+      } else if (checkout === "cancel") {
+        // Drop the unpaid order so it doesn't linger as "awaiting payment".
+        if (order) await api.updateOrder(order, "cancelled").catch(() => {});
+        notify("Checkout cancelled — you weren't charged.", "info");
+      } else if (payoutsReturn === "refresh") {
+        notify("That setup link expired — tap Continue setup to pick up where you left off.", "info");
+      }
+      await load();
+    })();
   }, []);
 
   async function book(id) {
     try {
-      await api.bookListing(id);
-      notify("Booked — payment isn't enabled yet; the seller will confirm.", "info");
+      const res = await api.bookListing(id);
+      if (res?.checkout_url) {
+        window.location.assign(res.checkout_url);
+        return;
+      }
+      notify("Booked — the seller will confirm.", "success");
       load();
     } catch (err) {
       notify(err.message, "error");
@@ -170,10 +262,20 @@ export default function Marketplace() {
   return (
     <section>
       <h1>Marketplace</h1>
-      <div className="card notice">
-        Payments aren't enabled yet — bookings are recorded as requests. Connect a
-        payment provider (e.g. Stripe) to charge cards. A 15% platform fee applies.
-      </div>
+      {payouts.payments_enabled ? (
+        <>
+          <p className="muted">
+            Payments are processed securely by Stripe. Sellers keep 85% of each sale;
+            a 15% platform fee applies.
+          </p>
+          <PayoutsCard payouts={payouts} />
+        </>
+      ) : (
+        <div className="card notice">
+          Payments aren't enabled on this server yet — bookings are recorded as
+          requests and the seller confirms. A 15% platform fee applies.
+        </div>
+      )}
 
       <CreateListing onCreated={load} />
 
@@ -189,8 +291,13 @@ export default function Marketplace() {
               {l.description && <p className="muted">{l.description}</p>}
               <p className="listing-price">{money(l.price_cents)}</p>
               <p className="muted">by {l.seller_name}</p>
-              <button className="btn btn-primary" onClick={() => book(l.id)}>
-                Book
+              <button
+                className="btn btn-primary"
+                onClick={() => book(l.id)}
+                disabled={l.bookable === false}
+                title={l.bookable === false ? "This seller isn't taking payments right now" : undefined}
+              >
+                {l.bookable === false ? "Unavailable" : "Book"}
               </button>
             </article>
           ))}

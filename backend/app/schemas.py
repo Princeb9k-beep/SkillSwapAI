@@ -323,6 +323,7 @@ class ProfileUpdate(BaseModel):
     notify_achievements: bool | None = None
     notify_product: bool | None = None
     daily_reminder: bool | None = None
+    weekly_digest: bool | None = None
     availability_note: str | None = Field(default=None, max_length=255)
     timezone: str | None = Field(default=None, max_length=64)
     onboarded: bool | None = None
@@ -339,6 +340,7 @@ class UserOut(BaseModel):
     notify_achievements: bool
     notify_product: bool
     daily_reminder: bool
+    weekly_digest: bool
     availability_note: str | None
     timezone: str
     onboarded: bool

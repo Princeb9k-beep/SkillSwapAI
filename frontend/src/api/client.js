@@ -166,6 +166,11 @@ export const api = {
   verifyCertificate: (code) => request(`/certificates/verify/${code}`, { auth: false }),
   search: (q) => request(`/search?q=${encodeURIComponent(q)}`),
   verifyEmail: (token) => request("/auth/verify-email", { method: "POST", body: { token }, auth: false }),
+  // weekly digest
+  digestPreview: () => request("/digest/preview"),
+  digestSendMe: () => request("/digest/me", { method: "POST" }),
+  digestUnsubscribe: (token) =>
+    request("/digest/unsubscribe", { method: "POST", body: { token }, auth: false }),
   resendVerification: () => request("/auth/resend-verification", { method: "POST" }),
   forgotPassword: (email) =>
     request("/auth/forgot-password", { method: "POST", body: { email }, auth: false }),
@@ -270,6 +275,10 @@ export const api = {
   myListings: () => request("/marketplace/listings/mine"),
   createListing: (data) => request("/marketplace/listings", { method: "POST", body: data }),
   bookListing: (id) => request(`/marketplace/listings/${id}/book`, { method: "POST" }),
+  // seller payouts (Stripe Connect)
+  payoutsStatus: () => request("/payouts/status"),
+  payoutsOnboard: () => request("/payouts/onboard", { method: "POST" }),
+  payoutsDashboard: () => request("/payouts/dashboard", { method: "POST" }),
   getOrders: () => request("/marketplace/orders"),
   updateOrder: (id, status) =>
     request(`/marketplace/orders/${id}`, { method: "PATCH", body: { status } }),

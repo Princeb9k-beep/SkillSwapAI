@@ -91,6 +91,19 @@ class User(Base):
     stripe_subscription_id: Mapped[str | None] = mapped_column(
         String(64), index=True, nullable=True
     )
+    # Stripe Connect (Express) account for sellers who get paid via the
+    # marketplace; payouts_enabled mirrors Stripe's flag once onboarding is done.
+    stripe_account_id: Mapped[str | None] = mapped_column(
+        String(64), index=True, nullable=True
+    )
+    payouts_enabled: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default="0"
+    )
+    # Weekly recap email (opt-out); last_digest_on makes the job idempotent.
+    weekly_digest: Mapped[bool] = mapped_column(
+        Boolean, default=True, server_default="1"
+    )
+    last_digest_on: Mapped[date | None] = mapped_column(Date, nullable=True)
     # --- Referrals ---
     # This user's own shareable invite code (assigned lazily).
     referral_code: Mapped[str | None] = mapped_column(
@@ -274,8 +287,12 @@ class MarketplaceOrder(Base):
     commission_cents: Mapped[int] = mapped_column(Integer, default=0)
     # requested | confirmed | completed | cancelled
     status: Mapped[str] = mapped_column(String(20), default="requested", index=True)
-    # set true by the (future) payment webhook — no fake payments here
+    # set true by the Stripe webhook once the buyer's payment succeeds
     paid: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")
+    # The charge behind a paid order — needed to refund it on cancellation.
+    stripe_payment_intent_id: Mapped[str | None] = mapped_column(
+        String(64), index=True, nullable=True
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )

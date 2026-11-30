@@ -51,6 +51,7 @@ const Sessions = lazy(() => import("./pages/Sessions.jsx"));
 const Feed = lazy(() => import("./pages/Feed.jsx"));
 const Buddies = lazy(() => import("./pages/Buddies.jsx"));
 const VerifyEmail = lazy(() => import("./pages/VerifyEmail.jsx"));
+const Unsubscribe = lazy(() => import("./pages/Unsubscribe.jsx"));
 const Profile = lazy(() => import("./pages/Profile.jsx"));
 const OAuthCallback = lazy(() => import("./pages/OAuthCallback.jsx"));
 const VerifyCertificate = lazy(() => import("./pages/VerifyCertificate.jsx"));
@@ -155,6 +156,15 @@ function Shell() {
       <ErrorBoundary>
         <Suspense fallback={<LoadingState />}>
           <VerifyEmail />
+        </Suspense>
+      </ErrorBoundary>
+    );
+  }
+  if (window.location.pathname === "/unsubscribe") {
+    return (
+      <ErrorBoundary>
+        <Suspense fallback={<LoadingState />}>
+          <Unsubscribe />
         </Suspense>
       </ErrorBoundary>
     );

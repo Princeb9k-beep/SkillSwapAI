@@ -38,6 +38,58 @@ function Toggle({ label, hint, checked, onChange }) {
   );
 }
 
+// Weekly digest: see this week's recap in-app, or email it to yourself now.
+function DigestControls() {
+  const { notify } = useApp();
+  const [preview, setPreview] = useState(null);
+  const [busy, setBusy] = useState(null); // "preview" | "send" | null
+
+  async function showPreview() {
+    if (preview) return setPreview(null);
+    setBusy("preview");
+    try {
+      setPreview(await api.digestPreview());
+    } catch (err) {
+      notify(err.message, "error");
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function sendNow() {
+    setBusy("send");
+    try {
+      await api.digestSendMe();
+      notify("Your digest is on its way — check your inbox.", "success");
+    } catch (err) {
+      notify(err.message, "error");
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  return (
+    <div className="digest-controls">
+      <div className="community-actions">
+        <button type="button" className="btn" onClick={showPreview} disabled={busy !== null}>
+          {busy === "preview" ? "Loading…" : preview ? "Hide preview" : "Preview this week's digest"}
+        </button>
+        <button type="button" className="btn btn-ghost" onClick={sendNow} disabled={busy !== null}>
+          {busy === "send" ? "Sending…" : "Email me a copy"}
+        </button>
+      </div>
+      {preview && (
+        <iframe
+          className="digest-preview"
+          title={preview.subject}
+          sandbox=""
+          srcDoc={preview.html}
+        />
+      )}
+    </div>
+  );
+}
+
 export default function Settings() {
   const { user, logout, updateUser, notify } = useApp();
 
@@ -116,6 +168,7 @@ export default function Settings() {
     notify_achievements: user?.notify_achievements ?? true,
     notify_product: user?.notify_product ?? false,
     daily_reminder: user?.daily_reminder ?? false,
+    weekly_digest: user?.weekly_digest ?? true,
   };
 
   async function setPref(key, value) {
@@ -379,6 +432,13 @@ export default function Settings() {
           checked={notif.daily_reminder}
           onChange={(v) => setPref("daily_reminder", v)}
         />
+        <Toggle
+          label="Weekly digest email"
+          hint="A Monday recap: your streak, XP, unread messages, and top matches."
+          checked={notif.weekly_digest}
+          onChange={(v) => setPref("weekly_digest", v)}
+        />
+        <DigestControls />
         <p className="field-hint">Message and achievement alerts control your in-app notifications.</p>
 
         <div className="setting-row" style={{ borderTop: "1px solid var(--border)" }}>
