@@ -16,7 +16,7 @@ hard requirement in production).
 | Redis | Caching + distributed locks | No — app runs without it |
 | Groq | AI features (roadmaps, coach, interview…) | No — AI features show a friendly fallback |
 | Resend/SMTP | Verification + password-reset email | No — users self-verify inline |
-| Stripe | Real payments for Pro/Elite/token packs | No — upgrades use the instant stub |
+| Stripe | Real payments for Pro/Elite/token packs + marketplace (Connect) | No — upgrades use the instant stub; bookings are request-only |
 | OAuth | "Continue with Google/GitHub/…" buttons | No — unset providers don't appear |
 
 ## Hosting options
@@ -118,6 +118,23 @@ labeled "Add destination") → URL `https://<backend>/billing/webhook` → selec
 secret into `STRIPE_WEBHOOK_SECRET`. Without the key, Plans still works via the
 instant-upgrade stub (no money moves).
 
+**Marketplace payouts (Stripe Connect).** Sellers get paid through Stripe Connect
+Express; buyers pay at Checkout and the platform keeps a 15% fee automatically.
+
+1. Dashboard → **Connect** → Get started → choose the **platform/marketplace**
+   model with **Express** accounts. (Test mode works without business verification.)
+2. No new env vars — it uses the same `STRIPE_SECRET_KEY`.
+3. Recommended: add a **second** webhook endpoint at the same URL
+   (`https://<backend>/billing/webhook`) that listens to **Events on connected
+   accounts** → `account.updated`. Stripe gives it its own `whsec_…`, so set
+   `STRIPE_WEBHOOK_SECRET` to both, comma-separated:
+   `whsec_platform…,whsec_connect…`. (Skipping this is fine — the app also
+   re-checks a seller's status when they return from onboarding.)
+
+Sellers set up payouts from the Marketplace page; paid listings require it.
+Cancelling or declining a paid order issues a full refund (including the
+seller's share and the platform fee).
+
 ### OAuth sign-in (each provider is independent)
 
 Set a pair to make its button appear. **Redirect URI for every provider:**
@@ -137,9 +154,23 @@ Set a pair to make its button appear. **Redirect URI for every provider:**
 |---|---|
 | `ADMIN_EMAILS` | Comma-separated emails granted the admin/moderation panel. |
 | `VAPID_PUBLIC_KEY` / `VAPID_PRIVATE_KEY` | Web push notifications (`npx web-push generate-vapid-keys`). |
-| `CRON_SECRET` | Shared secret for an external scheduler to hit the daily-reminder job (`X-Cron-Secret` header). |
+| `CRON_SECRET` | Shared secret for an external scheduler to hit the daily-reminder and weekly-digest jobs (`X-Cron-Secret` header). |
 | `SENTRY_DSN` | Error monitoring via Sentry. |
 | `LOG_JSON` | `true` in production for log aggregators. |
+
+## Scheduled jobs
+
+Both are plain HTTP calls any scheduler can make (Render Cron Job, a VM's
+crontab, GitHub Actions on a schedule, cron-job.org…). Set `CRON_SECRET` first.
+
+| Job | Schedule | Command |
+|---|---|---|
+| Daily lesson reminders | daily, e.g. `0 15 * * *` | `curl -X POST https://<backend>/reminders/run -H "X-Cron-Secret: $CRON_SECRET"` |
+| Weekly digest email | Mondays, e.g. `0 14 * * 1` | `curl -X POST https://<backend>/digest/run -H "X-Cron-Secret: $CRON_SECRET"` |
+
+The digest only goes to users with a verified email who haven't turned it off,
+at most once every 6 days (safe to retry), up to 500 per call — call it again
+for larger user bases. It needs an email provider (Resend or SMTP).
 
 ## Checklist for a fresh deploy
 
@@ -149,7 +180,9 @@ Set a pair to make its button appear. **Redirect URI for every provider:**
 4. Build the frontend with `VITE_API_BASE_URL` pointing at the backend; deploy `dist/`.
 5. Add `GROQ_API_KEY` for AI features.
 6. Add `RESEND_API_KEY` + `EMAIL_FROM` for real verification emails.
-7. Add Stripe keys + webhook when you're ready to charge.
+7. Add Stripe keys + webhook when you're ready to charge; enable Connect for
+   marketplace payouts.
 8. Add OAuth provider pairs for social sign-in.
+   Then schedule the reminder and digest jobs (see **Scheduled jobs**).
 9. Sign in, open Settings → verify email, and buy a test plan with Stripe test
    card `4242 4242 4242 4242` to confirm the loop.

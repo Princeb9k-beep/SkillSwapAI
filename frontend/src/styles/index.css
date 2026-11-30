@@ -1586,6 +1586,49 @@ a:focus-visible {
   background: color-mix(in srgb, var(--error) 12%, transparent);
   color: var(--error);
 }
+.status-awaiting {
+  background: var(--chip);
+  color: var(--muted);
+}
+.status-paid {
+  background: color-mix(in srgb, var(--success) 15%, transparent);
+  color: var(--success);
+}
+.order-badges {
+  display: inline-flex;
+  gap: 0.35rem;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+/* Seller payout setup (Stripe Connect). */
+.payouts-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  flex-wrap: wrap;
+  margin-bottom: 1.25rem;
+}
+.payouts-card h3 {
+  margin: 0 0 0.25rem;
+}
+.payouts-card p {
+  margin: 0;
+  max-width: 46ch;
+}
+/* Weekly digest preview in Settings (the email's own HTML, sandboxed). */
+.digest-controls {
+  padding: 0.75rem 0 0.25rem;
+}
+.digest-preview {
+  display: block;
+  width: 100%;
+  height: 560px;
+  margin-top: 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: #fafafa;
+}
 
 /* Career sub-tabs */
 .subtabs {

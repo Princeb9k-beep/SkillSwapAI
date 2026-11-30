@@ -1716,3 +1716,174 @@ def test_missing_auth_returns_envelope(client):
     assert r.status_code == 401
     _assert_envelope(r.json())
     assert r.json()["success"] is False
+
+
+def test_marketplace_stripe_connect_payments(client, monkeypatch):
+    """Paid listings need payouts; bookings go through Checkout; cancels refund."""
+    import app.stripe_billing as sb
+
+    seller = _auth(client, "connect-seller@example.com", "Sal")
+    buyer = _auth(client, "connect-buyer@example.com", "Bea")
+    buyer_id = client.get("/users/me", headers=buyer).json()["data"]["id"]
+    monkeypatch.setattr(sb, "stripe_enabled", lambda: True)
+
+    listing = {"title": "Paid tutoring", "kind": "tutoring", "price_cents": 5000}
+    # No payout account yet → can't publish a paid listing.
+    blocked = client.post("/marketplace/listings", json=listing, headers=seller)
+    assert blocked.status_code == 409 and blocked.json()["meta"]["code"] == "payouts_required"
+
+    # Onboarding creates the Express account and returns Stripe's hosted URL.
+    async def _ensure(user):
+        return "acct_sal"
+
+    async def _link(account_id):
+        return f"https://connect.stripe.test/{account_id}"
+
+    async def _fetch(account_id):
+        return {"id": account_id, "details_submitted": True, "payouts_enabled": True}
+
+    monkeypatch.setattr(sb, "ensure_connect_account", _ensure)
+    monkeypatch.setattr(sb, "create_onboarding_link", _link)
+    monkeypatch.setattr(sb, "fetch_account", _fetch)
+    onboard = client.post("/payouts/onboard", headers=seller).json()["data"]
+    assert onboard["url"].endswith("acct_sal")
+    status = client.get("/payouts/status", headers=seller).json()["data"]
+    assert status == {"payments_enabled": True, "connected": True, "payouts_enabled": True}
+
+    # Below Stripe's minimum charge is rejected; a normal price publishes.
+    cheap = client.post("/marketplace/listings", json={**listing, "price_cents": 30}, headers=seller)
+    assert cheap.status_code == 422
+    lid = client.post("/marketplace/listings", json=listing, headers=seller).json()["data"]["id"]
+    shown = next(l for l in client.get("/marketplace/listings", headers=buyer).json()["data"] if l["id"] == lid)
+    assert shown["bookable"] is True
+
+    # Booking a paid listing returns a Checkout URL as a destination charge.
+    seen = {}
+
+    async def _checkout(buyer_user, order, title, currency, seller_account):
+        seen.update(fee=order.commission_cents, dest=seller_account)
+        return "https://checkout.stripe.test/mkt"
+
+    monkeypatch.setattr(sb, "create_marketplace_checkout", _checkout)
+    booked = client.post(f"/marketplace/listings/{lid}/book", headers=buyer).json()["data"]
+    assert booked["checkout_url"].startswith("https://checkout.stripe")
+    assert booked["awaiting_payment"] is True
+    assert seen == {"fee": 750, "dest": "acct_sal"}  # 15% platform fee, rest to seller
+    oid = booked["id"]
+
+    # Seller can't confirm before the buyer pays.
+    early = client.patch(f"/marketplace/orders/{oid}", json={"status": "confirmed"}, headers=seller)
+    assert early.status_code == 409 and early.json()["meta"]["code"] == "unpaid"
+
+    # Webhook: buyer paid → order is paid and confirmable.
+    def _paid(payload, sig):
+        return {
+            "type": "checkout.session.completed",
+            "data": {"object": {
+                "payment_status": "paid",
+                "payment_intent": "pi_123",
+                "metadata": {"kind": "marketplace", "order_id": str(oid), "user_id": str(buyer_id)},
+            }},
+        }
+
+    monkeypatch.setattr(sb, "construct_event", _paid)
+    client.post("/billing/webhook", content=b"{}", headers={"Stripe-Signature": "sig"})
+    mine = client.get("/marketplace/orders", headers=buyer).json()["data"]["as_buyer"]
+    order = next(o for o in mine if o["id"] == oid)
+    assert order["paid"] is True and order["awaiting_payment"] is False
+
+    # Cancelling a paid order refunds it in full.
+    refunded = []
+
+    async def _refund(pi):
+        refunded.append(pi)
+
+    monkeypatch.setattr(sb, "refund_order", _refund)
+    cancel = client.patch(f"/marketplace/orders/{oid}", json={"status": "cancelled"}, headers=buyer)
+    assert cancel.status_code == 200 and "refunded" in cancel.json()["message"]
+    assert refunded == ["pi_123"]
+
+    # Stripe disables the account → the seller's paid listings stop being bookable.
+    def _acct_off(payload, sig):
+        return {"type": "account.updated", "data": {"object": {
+            "id": "acct_sal", "details_submitted": True, "payouts_enabled": False,
+        }}}
+
+    monkeypatch.setattr(sb, "construct_event", _acct_off)
+    client.post("/billing/webhook", content=b"{}", headers={"Stripe-Signature": "sig"})
+    shown = next(l for l in client.get("/marketplace/listings", headers=buyer).json()["data"] if l["id"] == lid)
+    assert shown["bookable"] is False
+    nope = client.post(f"/marketplace/listings/{lid}/book", headers=buyer)
+    assert nope.status_code == 409 and nope.json()["meta"]["code"] == "seller_unavailable"
+
+
+def test_weekly_digest(client, monkeypatch):
+    """Digest: preview, scheduled run (idempotent, verified + opted-in only), unsubscribe."""
+    import app.routers.auth as auth_router
+    import app.skills.digest as digest_mod
+    from app.config import get_settings
+
+    # A verified user (inline self-verify, as on a server with no email provider).
+    monkeypatch.setattr(auth_router, "email_configured", lambda: False)
+    me = _auth(client, "digest@example.com", "<b>Dee</b>")
+    client.post("/auth/resend-verification", headers=me)
+    assert client.get("/users/me", headers=me).json()["data"]["weekly_digest"] is True
+
+    # Preview works without email and escapes user-provided names.
+    prev = client.get("/digest/preview", headers=me).json()["data"]
+    assert "Your week in review" in prev["html"]
+    assert "&lt;b&gt;Dee&lt;/b&gt;" in prev["html"] and "<b>Dee</b>" not in prev["html"]
+    assert {"streak", "week_xp", "unread_messages", "matches"} <= set(prev["digest"])
+
+    # No email provider → "send me one" says so plainly.
+    no_mail = client.post("/digest/me", headers=me)
+    assert no_mail.status_code == 409 and no_mail.json()["meta"]["code"] == "email_not_configured"
+
+    # With a provider + cron secret, the scheduled run emails each user once.
+    settings = get_settings()
+    monkeypatch.setattr(settings, "resend_api_key", "re_test")
+    monkeypatch.setattr(settings, "cron_secret", "weekly-secret")
+    sent = []
+
+    async def _send(user, digest, token):
+        sent.append((user.email, token))
+        return None
+
+    monkeypatch.setattr(digest_mod, "send_digest_email", _send)
+    assert client.post("/digest/run").status_code == 403
+    run = client.post("/digest/run", headers={"X-Cron-Secret": "weekly-secret"})
+    assert run.status_code == 200
+    mine = [t for email, t in sent if email == "digest@example.com"]
+    assert len(mine) == 1
+    client.post("/digest/run", headers={"X-Cron-Secret": "weekly-secret"})
+    assert len([e for e, _ in sent if e == "digest@example.com"]) == 1  # not twice in a week
+
+    # One-click unsubscribe from the emailed link (no sign-in), and bad tokens fail.
+    bad = client.post("/digest/unsubscribe", json={"token": "not-a-real-token"})
+    assert bad.status_code == 400
+    unsub = client.post("/digest/unsubscribe", json={"token": mine[0]})
+    assert unsub.status_code == 200
+    assert client.get("/users/me", headers=me).json()["data"]["weekly_digest"] is False
+
+
+def test_stripe_webhook_accepts_any_configured_secret(monkeypatch):
+    """Platform and Connect endpoints are signed with different secrets."""
+    import hashlib
+    import hmac
+    import time
+
+    import app.stripe_billing as sb
+    from app.config import get_settings
+
+    monkeypatch.setattr(get_settings(), "stripe_webhook_secret", "whsec_platform, whsec_connect")
+    payload = b'{"id": "evt_1", "object": "event", "type": "account.updated", "data": {"object": {}}}'
+
+    def _sign(secret):
+        t = int(time.time())
+        sig = hmac.new(secret.encode(), f"{t}.".encode() + payload, hashlib.sha256).hexdigest()
+        return f"t={t},v1={sig}"
+
+    assert sb.construct_event(payload, _sign("whsec_platform"))["type"] == "account.updated"
+    assert sb.construct_event(payload, _sign("whsec_connect"))["type"] == "account.updated"
+    with pytest.raises(Exception):
+        sb.construct_event(payload, _sign("whsec_someone_else"))

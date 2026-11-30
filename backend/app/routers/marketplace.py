@@ -2,18 +2,27 @@
 Marketplace (spec §3.7) — paid tutoring / coaching / courses / templates.
 
 Sellers create listings; buyers book them, which creates an order and computes the
-platform commission. **Payment capture is intentionally NOT implemented here** — that
-requires a Stripe (or similar) integration with server-side secrets and a webhook to
-flip `order.paid`. Orders are recorded as `requested`; the seller confirms/completes
-fulfillment. Commission is real and computed on booking.
+platform commission.
+
+With Stripe configured, paid bookings go through Stripe Checkout as Connect
+destination charges: the buyer pays, the platform keeps the commission as its
+application fee, and the rest is transferred to the seller's Express account.
+The webhook flips `order.paid`; cancelling a paid order refunds it in full.
+Sellers must finish payout setup (/payouts) before publishing paid listings.
+
+Without Stripe, bookings are recorded as requests (no money moves) and the
+seller confirms/completes fulfillment as before.
 """
 
 from __future__ import annotations
+
+import logging
 
 from fastapi import APIRouter, Depends
 from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from .. import stripe_billing
 from ..database import get_session
 from ..deps import get_current_user
 from ..models import MarketplaceListing, MarketplaceOrder, User
@@ -21,15 +30,20 @@ from ..responses import error, ok
 from ..schemas import ListingCreate, OrderStatusUpdate
 
 router = APIRouter(prefix="/marketplace", tags=["marketplace"])
+logger = logging.getLogger("skillswap.marketplace")
 
 COMMISSION_RATE = 0.15  # platform take
 
 # Who may move an order to a given status.
-_SELLER_TRANSITIONS = {"confirmed", "completed"}
+_SELLER_TRANSITIONS = {"confirmed", "completed", "cancelled"}
 _BUYER_TRANSITIONS = {"cancelled"}
 
 
-def _listing_dict(listing: MarketplaceListing, seller_name: str) -> dict:
+def _needs_payment(price_cents: int) -> bool:
+    return stripe_billing.stripe_enabled() and price_cents > 0
+
+
+def _listing_dict(listing: MarketplaceListing, seller_name: str, seller_payouts: bool = True) -> dict:
     return {
         "id": listing.id,
         "seller_id": listing.seller_id,
@@ -39,6 +53,8 @@ def _listing_dict(listing: MarketplaceListing, seller_name: str) -> dict:
         "description": listing.description,
         "price_cents": listing.price_cents,
         "currency": listing.currency,
+        # A paid listing is bookable only while its seller can receive payouts.
+        "bookable": not _needs_payment(listing.price_cents) or seller_payouts,
     }
 
 
@@ -52,6 +68,7 @@ def _order_dict(o: MarketplaceOrder, title: str, counterparty: str) -> dict:
         "seller_net_cents": o.price_cents - o.commission_cents,
         "status": o.status,
         "paid": o.paid,
+        "awaiting_payment": _needs_payment(o.price_cents) and not o.paid and o.status == "requested",
     }
 
 
@@ -62,13 +79,22 @@ async def list_listings(
 ) -> object:
     """Browse active listings from other sellers."""
     rows = await session.execute(
-        select(MarketplaceListing, User.name)
+        select(MarketplaceListing, User.name, User.payouts_enabled)
         .join(User, User.id == MarketplaceListing.seller_id)
         .where(MarketplaceListing.active.is_(True), MarketplaceListing.seller_id != user.id)
         .order_by(MarketplaceListing.created_at.desc())
     )
-    data = [_listing_dict(l, name or f"Learner #{l.seller_id}") for l, name in rows.all()]
-    return ok(data=data, meta={"commission_rate": COMMISSION_RATE})
+    data = [
+        _listing_dict(l, name or f"Learner #{l.seller_id}", bool(payouts))
+        for l, name, payouts in rows.all()
+    ]
+    return ok(
+        data=data,
+        meta={
+            "commission_rate": COMMISSION_RATE,
+            "payments_enabled": stripe_billing.stripe_enabled(),
+        },
+    )
 
 
 @router.get("/listings/mine")
@@ -90,6 +116,15 @@ async def create_listing(
     user: User = Depends(get_current_user),
     session: AsyncSession = Depends(get_session),
 ) -> object:
+    if _needs_payment(payload.price_cents):
+        if not user.payouts_enabled:
+            return error(
+                "Set up payouts before publishing a paid listing, so you can get paid.",
+                status_code=409,
+                code="payouts_required",
+            )
+        if payload.price_cents < stripe_billing.STRIPE_MIN_CHARGE_CENTS:
+            return error("Paid listings must cost at least $0.50.", status_code=422, code="price_too_low")
     listing = MarketplaceListing(
         seller_id=user.id,
         title=payload.title.strip(),
@@ -112,12 +147,22 @@ async def book(
     user: User = Depends(get_current_user),
     session: AsyncSession = Depends(get_session),
 ) -> object:
-    """Book a listing — records an order + commission (payment handled later)."""
+    """Book a listing — records an order + commission. With payments on, a paid
+    listing returns a Checkout URL; the webhook marks the order paid."""
     listing = await session.get(MarketplaceListing, listing_id)
     if listing is None or not listing.active:
         return error("Listing not found.", status_code=404, code="not_found")
     if listing.seller_id == user.id:
         return error("You can't book your own listing.", status_code=403, code="forbidden")
+
+    seller = await session.get(User, listing.seller_id)
+    pay = _needs_payment(listing.price_cents)
+    if pay and (seller is None or not seller.payouts_enabled or not seller.stripe_account_id):
+        return error(
+            "This seller can't take payments right now. Try again later.",
+            status_code=409,
+            code="seller_unavailable",
+        )
 
     commission = round(listing.price_cents * COMMISSION_RATE)
     order = MarketplaceOrder(
@@ -131,9 +176,26 @@ async def book(
     )
     session.add(order)
     await session.commit()
+
+    if pay:
+        try:
+            url = await stripe_billing.create_marketplace_checkout(
+                user, order, listing.title, listing.currency, seller.stripe_account_id
+            )
+        except Exception:
+            logger.exception("Marketplace checkout failed")
+            await session.delete(order)
+            await session.commit()
+            return error("We couldn't start checkout. Please try again.", status_code=502, code="checkout_failed")
+        return ok(
+            data={**_order_dict(order, listing.title, "seller"), "checkout_url": url},
+            message="Redirecting to secure checkout…",
+            status_code=201,
+        )
+
     return ok(
         data=_order_dict(order, listing.title, "seller"),
-        message="Booked — payment is not yet enabled; the seller will confirm.",
+        message="Booked — the seller will confirm.",
         status_code=201,
     )
 
@@ -180,7 +242,21 @@ async def update_order(
         return error("You can't make that change.", status_code=403, code="forbidden")
     if payload.status == "cancelled" and order.status != "requested":
         return error("Only a requested order can be cancelled.", status_code=409, code="conflict")
+    if payload.status in ("confirmed", "completed") and _needs_payment(order.price_cents) and not order.paid:
+        return error("This order hasn't been paid yet.", status_code=409, code="unpaid")
+
+    refunded = False
+    if payload.status == "cancelled" and order.paid and order.stripe_payment_intent_id:
+        try:
+            await stripe_billing.refund_order(order.stripe_payment_intent_id)
+        except Exception:
+            logger.exception("Refund failed for order %s", order.id)
+            return error("We couldn't refund this order. Please try again.", status_code=502, code="refund_failed")
+        refunded = True
 
     order.status = payload.status
     await session.commit()
-    return ok(data=_order_dict(order, "", "counterparty"), message="Order updated")
+    return ok(
+        data=_order_dict(order, "", "counterparty"),
+        message="Order cancelled and refunded" if refunded else "Order updated",
+    )

@@ -151,6 +151,8 @@ async def update_me(
         user.notify_product = payload.notify_product
     if payload.daily_reminder is not None:
         user.daily_reminder = payload.daily_reminder
+    if payload.weekly_digest is not None:
+        user.weekly_digest = payload.weekly_digest
     if payload.availability_note is not None:
         user.availability_note = payload.availability_note.strip() or None
     if payload.timezone is not None:
