@@ -20,6 +20,7 @@ _DB = pathlib.Path(__file__).parent / "test.db"
 os.environ["DATABASE_URL"] = f"sqlite+aiosqlite:///{_DB}"
 os.environ.setdefault("GROQ_API_KEY", "")  # ensure AI stays in fallback mode
 os.environ["ADMIN_EMAILS"] = "mod@example.com,elite-admin@example.com,reminder-admin@example.com"  # admins
+os.environ["RELEASED_FEATURES"] = "all"  # exercise held-back features too
 os.environ["FREE_AI_TOKENS"] = "3"  # small monthly allowance so exhaustion is testable
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
 
@@ -1887,3 +1888,37 @@ def test_stripe_webhook_accepts_any_configured_secret(monkeypatch):
     assert sb.construct_event(payload, _sign("whsec_connect"))["type"] == "account.updated"
     with pytest.raises(Exception):
         sb.construct_event(payload, _sign("whsec_someone_else"))
+
+
+def test_held_back_features_are_hidden_until_released(client, monkeypatch):
+    """Launch lineup: held-back features 404 with a stable code, plans drop them,
+    and releasing one (RELEASED_FEATURES) brings it back without code changes."""
+    from app.config import get_settings
+
+    me = _auth(client, "launch@example.com", "Lou")
+    monkeypatch.setattr(get_settings(), "released_features", "")
+
+    disabled = client.get("/features").json()["data"]["disabled"]
+    assert {"twin", "community", "rooms", "elite", "stream"} <= set(disabled)
+    assert "matches" not in disabled  # launch features are never listed
+
+    for path in ("/twin/me", "/communities", "/skills/discover", "/buddies", "/feed"):
+        r = client.get(path, headers=me)
+        assert r.status_code == 404, path
+        assert r.json()["meta"]["code"] == "feature_unavailable", path
+    assert client.get("/matches", headers=me).status_code == 200
+
+    plans = client.get("/billing/plans", headers=me).json()["data"]["plans"]
+    assert [p["tier"] for p in plans] == ["free", "pro"]
+    perks = " ".join(f for p in plans for f in p["features"])
+    assert "AI Twin" not in perks and "Video practice rooms" not in perks
+    assert "Resume builder" in perks
+    elite = client.post("/billing/subscribe", json={"tier": "elite"}, headers=me)
+    assert elite.status_code == 404 and elite.json()["meta"]["code"] == "feature_unavailable"
+
+    # An "update": release community groups at deploy time.
+    monkeypatch.setattr(get_settings(), "released_features", "community")
+    assert "community" not in client.get("/features").json()["data"]["disabled"]
+    assert client.get("/communities", headers=me).status_code == 200
+    assert client.get("/twin/me", headers=me).status_code == 404
+

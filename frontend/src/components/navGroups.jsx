@@ -119,7 +119,7 @@ export const NAV_GROUPS = [
       { to: "/market", label: "Market", icon: "tag", desc: "Offer and book paid services." },
       { to: "/partners", label: "Partners", icon: "handshake", desc: "Your ongoing partnerships." },
       { to: "/verify", label: "Verify", icon: "shieldCheck", desc: "Prove your skills.", plan: "elite" },
-      { to: "/plans", label: "Plans", icon: "star", desc: "Upgrade to Pro or Elite." },
+      { to: "/plans", label: "Plans", icon: "star", desc: "Compare plans and upgrade." },
       { to: "/settings", label: "Settings", icon: "gear", desc: "Account and preferences." },
     ],
   },

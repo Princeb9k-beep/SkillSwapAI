@@ -7,9 +7,11 @@ import { useApp } from "../context/AppContext.jsx";
 import LessonCard from "../components/LessonCard.jsx";
 import { ErrorBanner } from "../components/States.jsx";
 import { SkeletonPage } from "../components/Skeleton.jsx";
+import { useFeatures } from "../features.js";
 
 export default function Lessons() {
   const { notify } = useApp();
+  const { enabled } = useFeatures();
   const [lessons, setLessons] = useState([]);
   const [status, setStatus] = useState("loading");
   const [error, setError] = useState(null);
@@ -53,7 +55,7 @@ export default function Lessons() {
     <section>
       <div className="row-between">
         <h1>Today's Lessons</h1>
-        {lessons.length > 0 && (
+        {lessons.length > 0 && enabled("stream") && (
           <Link className="btn btn-primary" to="/stream">▶ Play as stream</Link>
         )}
       </div>

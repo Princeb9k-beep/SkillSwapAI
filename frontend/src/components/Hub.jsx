@@ -6,6 +6,7 @@
 import { Link } from "react-router-dom";
 import PlanBadge from "./PlanBadge.jsx";
 import Icon from "./icons.jsx";
+import { useFeatures } from "../features.js";
 
 export function HubCard({ to, icon, label, desc, plan }) {
   return (
@@ -24,6 +25,7 @@ export function HubCard({ to, icon, label, desc, plan }) {
 }
 
 export default function Hub({ title, tagline, links, children, accent }) {
+  const { pathEnabled } = useFeatures();
   return (
     <section className={`hub hub-${accent || "default"}`}>
       <header className="hub-head">
@@ -32,7 +34,7 @@ export default function Hub({ title, tagline, links, children, accent }) {
       </header>
       {children}
       <div className="hub-grid">
-        {links.map((l) => (
+        {links.filter((l) => pathEnabled(l.to)).map((l) => (
           <HubCard key={l.to} {...l} />
         ))}
       </div>

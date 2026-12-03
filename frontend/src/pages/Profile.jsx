@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { useParams, Link } from "react-router-dom";
+import { useFeatures } from "../features.js";
 import { api } from "../api/client.js";
 import { useApp } from "../context/AppContext.jsx";
 import { ErrorBanner } from "../components/States.jsx";
@@ -17,6 +18,7 @@ const memberSince = (iso) =>
 export default function Profile() {
   const { id } = useParams();
   const { notify, user } = useApp();
+  const { enabled } = useFeatures();
   const [p, setP] = useState(null);
   const [certs, setCerts] = useState([]);
   const [buddyBusy, setBuddyBusy] = useState(false);
@@ -68,8 +70,8 @@ export default function Profile() {
   }, [load]);
 
   useEffect(() => {
-    if (isOwn) api.myCertificates().then(setCerts).catch(() => {});
-  }, [isOwn]);
+    if (isOwn && enabled("verify")) api.myCertificates().then(setCerts).catch(() => {});
+  }, [isOwn, enabled("verify")]);
 
   if (status === "loading") return <SkeletonPage cards={3} label="Loading profile…" />;
   if (status === "error") return <ErrorBanner message={error} onRetry={load} />;
@@ -100,9 +102,11 @@ export default function Profile() {
             <Link className="btn btn-primary" to={`/sessions?to=${p.id}&name=${encodeURIComponent(p.name)}`}>
               Book a session
             </Link>
-            <button className="btn" onClick={addBuddy} disabled={buddyBusy}>
-              {buddyBusy ? "Sending…" : "Add as learning buddy"}
-            </button>
+            {enabled("buddies") && (
+              <button className="btn" onClick={addBuddy} disabled={buddyBusy}>
+                {buddyBusy ? "Sending…" : "Add as learning buddy"}
+              </button>
+            )}
           </div>
         </div>
       </div>
@@ -147,7 +151,7 @@ export default function Profile() {
         )}
       </div>
 
-      {isOwn && certs.length > 0 && (
+      {isOwn && enabled("verify") && certs.length > 0 && (
         <div className="card">
           <h3>Certificates</h3>
           <ul className="cert-list">

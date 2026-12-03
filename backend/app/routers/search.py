@@ -6,6 +6,7 @@ from fastapi import APIRouter, Depends, Query
 from sqlalchemy import and_, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from ..features import is_enabled
 from ..database import get_session
 from ..deps import get_current_user
 from ..models import Community, Skill, User
@@ -60,8 +61,8 @@ async def search(
         for u in people_rows
     ]
 
-    # Communities — name/topic/description match.
-    comm_rows = (
+    # Communities — name/topic/description match (when that feature is live).
+    comm_rows = [] if not is_enabled("community") else (
         await session.execute(
             select(Community)
             .where(
@@ -88,7 +89,7 @@ async def search(
             "category": p["category"],
             "difficulty": p["difficulty"],
         }
-        for p in catalog.list_paths()
+        for p in (catalog.list_paths() if is_enabled("academy") else [])
         if t in p["title"].lower()
         or t in p["category"].lower()
         or t in p.get("summary", "").lower()

@@ -154,6 +154,7 @@ export const api = {
   updateProfile: (data) => request("/users/me", { method: "PATCH", body: data }),
   deleteAccount: () => request("/users/me", { method: "DELETE" }),
   // billing / subscription
+  features: () => request("/features", { auth: false }),
   billingPlans: () => request("/billing/plans"),
   billingMe: () => request("/billing/me"),
   subscribe: (tier) => request("/billing/subscribe", { method: "POST", body: { tier } }),

@@ -17,11 +17,12 @@ from ..deps import get_current_user, user_is_admin
 from ..models import User
 from ..plans import (
     LIMITS,
-    PLANS,
     TOKEN_PACKS,
     add_purchased_tokens,
     ai_token_status,
+    tier_available,
     tier_of,
+    visible_plans,
 )
 from ..responses import error, ok
 from ..schemas import BuyTokensRequest, SubscribeRequest
@@ -35,7 +36,7 @@ _TIER_NAMES = {"free": "Free", "pro": "Pro", "elite": "Elite"}
 @router.get("/plans")
 async def list_plans(user: User = Depends(get_current_user)) -> object:
     """The three plans + which one the user is on."""
-    return ok(data={"plans": PLANS, "current": tier_of(user)})
+    return ok(data={"plans": visible_plans(), "current": tier_of(user)})
 
 
 @router.get("/me")
@@ -123,6 +124,13 @@ async def subscribe(
         db_user.stripe_subscription_id = None
         await session.commit()
         return ok(data={"tier": "free"}, message="Your plan was cancelled — you're back on Free.")
+
+    if not tier_available(payload.tier):
+        return error(
+            f"Coming in a future update: the {_TIER_NAMES[payload.tier]} plan.",
+            status_code=404,
+            code="feature_unavailable",
+        )
 
     if stripe_billing.stripe_enabled():
         try:

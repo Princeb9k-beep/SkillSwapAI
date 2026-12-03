@@ -3,11 +3,13 @@
 // When signed out, only the Auth screen is reachable — the app tabs are gated.
 
 import { lazy, Suspense, useState } from "react";
-import { BrowserRouter, Route, Routes, Navigate, Link } from "react-router-dom";
+import { BrowserRouter, Route, Routes, Navigate, Link, useLocation } from "react-router-dom";
 import Nav from "./components/Nav.jsx";
 import BottomNav from "./components/BottomNav.jsx";
 import ActionDock from "./components/ActionDock.jsx";
 import RequirePlan from "./components/RequirePlan.jsx";
+import ComingSoon from "./components/ComingSoon.jsx";
+import { featureForPath, useFeatures } from "./features.js";
 import InstallPrompt from "./components/InstallPrompt.jsx";
 import ErrorBoundary from "./components/ErrorBoundary.jsx";
 import { AppProvider, useApp } from "./context/AppContext.jsx";
@@ -61,6 +63,11 @@ const Terms = lazy(() => import("./pages/Legal.jsx").then((m) => ({ default: m.T
 function AuthedApp() {
   const { user } = useApp();
   const [dockOpen, setDockOpen] = useState(false);
+  const location = useLocation();
+  const { enabled } = useFeatures();
+  // A held-back feature's page (old link, notification, bookmark) -> "Coming soon".
+  const heldBack = featureForPath(location.pathname);
+  const showComingSoon = heldBack !== null && !enabled(heldBack);
   // First-run: guide brand-new users before dropping them into the full app.
   if (user && user.onboarded === false) {
     return (
@@ -82,6 +89,7 @@ function AuthedApp() {
         {/* Skeleton (not a spinner) while a tab's lazy chunk loads — reserves
             layout and reads as faster when switching tabs. */}
         <Suspense fallback={<SkeletonPage label="Loading page…" />}>
+          {showComingSoon ? <ComingSoon feature={heldBack} /> : (
           <Routes>
             {/* Five-section nav: AI Hub (home) + Learn / Connect / Grow hubs. */}
             <Route path="/" element={<AiHub />} />
@@ -123,6 +131,7 @@ function AuthedApp() {
             <Route path="/interview" element={<RequirePlan need="pro" name="Career tools"><Career initialTab="interview" /></RequirePlan>} />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
+          )}
         </Suspense>
       </main>
       <BottomNav onCreate={() => setDockOpen(true)} />

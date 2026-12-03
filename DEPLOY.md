@@ -158,6 +158,37 @@ Set a pair to make its button appear. **Redirect URI for every provider:**
 | `SENTRY_DSN` | Error monitoring via Sentry. |
 | `LOG_JSON` | `true` in production for log aggregators. |
 
+## Launch lineup & feature releases
+
+Some features are fully built but **held back** for later updates, so launch
+stays focused on the core loop (matching, messaging, sessions, lessons, coach,
+progress, marketplace, Free + Pro plans). A held-back feature is hidden from
+menus, its page shows "Coming soon", its API answers `404 feature_unavailable`,
+and plan perks that depend on it aren't advertised.
+
+| Key | Feature | | Key | Feature |
+|---|---|---|---|---|
+| `partners` | Partners (company challenges) | | `rooms` | Live video practice rooms |
+| `buddies` | Learning buddies | | `twin` | AI Twin |
+| `translate` | Translate | | `verify` | Skill verification + certificates |
+| `scanner` | Resume/code scanner | | `flashcards` | Flashcards |
+| `academy` | Skill Academy | | `challenges` | Daily challenges |
+| `stream` | Reels-style lesson stream | | `discover` | Skill discovery feed |
+| `feed` | Activity feed | | `elite` | The Elite plan |
+| `community` | Community groups | | `meetups` | Meetups |
+
+**To ship an update**, set this env var and redeploy — no code change:
+
+| Var | Value |
+|---|---|
+| `RELEASED_FEATURES` | Comma-separated keys to release, e.g. `community,meetups,feed`, or `all`. Empty = launch lineup. |
+
+Suggested update bundles: **Social** `community,feed,meetups,buddies` ·
+**Practice** `flashcards,challenges,stream,discover` · **AI**
+`twin,academy,scanner,translate` · **Elite** `verify,rooms,elite,partners`.
+To make a release permanent, delete its entry from `HELD_BACK` in
+`backend/app/features.py` (and from `DEFAULT_DISABLED` in `frontend/src/features.js`).
+
 ## Scheduled jobs
 
 Both are plain HTTP calls any scheduler can make (Render Cron Job, a VM's
@@ -178,7 +209,8 @@ for larger user bases. It needs an email provider (Resend or SMTP).
 2. Set `APP_SECRET_KEY`, `APP_ENV=production`, `CORS_ORIGINS`, `FRONTEND_URL`.
 3. Deploy the backend (migrations run via `alembic upgrade head`).
 4. Build the frontend with `VITE_API_BASE_URL` pointing at the backend; deploy `dist/`.
-5. Add `GROQ_API_KEY` for AI features.
+5. Add `GROQ_API_KEY` for AI features. (Leave `RELEASED_FEATURES` empty for
+   the launch lineup.)
 6. Add `RESEND_API_KEY` + `EMAIL_FROM` for real verification emails.
 7. Add Stripe keys + webhook when you're ready to charge; enable Connect for
    marketplace payouts.

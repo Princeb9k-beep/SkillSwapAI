@@ -5,10 +5,12 @@
 import { useEffect } from "react";
 import { useNavigate } from "react-router-dom";
 import { CREATE_ACTIONS } from "./navGroups.jsx";
+import { useFeatures } from "../features.js";
 import Icon from "./icons.jsx";
 
 export default function ActionDock({ open, onClose }) {
   const navigate = useNavigate();
+  const { pathEnabled } = useFeatures();
 
   // Close on Escape and lock body scroll while the sheet is open.
   useEffect(() => {
@@ -39,7 +41,7 @@ export default function ActionDock({ open, onClose }) {
         <h2 className="dock-title">Create</h2>
         <p className="dock-sub muted">Start something new — one tap from anywhere.</p>
         <div className="dock-actions">
-          {CREATE_ACTIONS.map((a) => (
+          {CREATE_ACTIONS.filter((a) => pathEnabled(a.to)).map((a) => (
             <button key={a.to + a.label} type="button" className="dock-action" onClick={() => go(a.to)}>
               <span className="dock-action-ic" aria-hidden="true"><Icon name={a.icon} size={20} /></span>
               <span className="dock-action-body">

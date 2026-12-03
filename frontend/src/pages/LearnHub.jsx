@@ -6,13 +6,19 @@ import { Link } from "react-router-dom";
 import Hub from "../components/Hub.jsx";
 import Icon from "../components/icons.jsx";
 import { NAV_GROUPS } from "../components/navGroups.jsx";
+import { useFeatures } from "../features.js";
 
 const G = NAV_GROUPS.find((g) => g.key === "learn");
 
 export default function LearnHub() {
+  const { enabled } = useFeatures();
+  const showDiscover = enabled("discover");
+  const showStream = enabled("stream");
   return (
     <Hub title="Learn" tagline={G.tagline} links={G.links} accent="learn">
+      {(showDiscover || showStream) && (
       <div className="stream-feature-row">
+        {showDiscover && (
         <Link to="/discover" className="stream-feature stream-feature-disco">
           <span className="stream-feature-emoji" aria-hidden="true"><Icon name="sparkle" size={20} /></span>
           <span className="stream-feature-body">
@@ -23,6 +29,8 @@ export default function LearnHub() {
           </span>
           <span className="stream-feature-go" aria-hidden="true">›</span>
         </Link>
+        )}
+        {showStream && (
         <Link to="/stream" className="stream-feature">
           <span className="stream-feature-emoji" aria-hidden="true"><Icon name="play" size={20} /></span>
           <span className="stream-feature-body">
@@ -33,7 +41,9 @@ export default function LearnHub() {
           </span>
           <span className="stream-feature-go" aria-hidden="true">›</span>
         </Link>
+        )}
       </div>
+      )}
     </Hub>
   );
 }

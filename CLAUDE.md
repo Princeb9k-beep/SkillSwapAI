@@ -38,6 +38,9 @@ feature work.
 - AI calls go through `app/groq_client.py` (retries + Redis cache); never call Groq directly.
 - New AI features = new module in `app/skills/` + a thin router in `app/routers/`.
 - Keep Redis/Groq optional: features must degrade gracefully when they're unavailable.
+- Launch lineup: built-but-held-back features are listed in `app/features.py`
+  (`HELD_BACK`, gated per router with `require_released`) and mirrored in
+  `frontend/src/features.js`; `RELEASED_FEATURES` releases them at deploy time.
 
 ## Verify
 ```bash

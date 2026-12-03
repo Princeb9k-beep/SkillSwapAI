@@ -2,14 +2,29 @@
 // before the sign-in wall. CTAs flip the logged-out shell into the Auth form.
 
 import Icon from "../components/icons.jsx";
+import { useFeatures } from "../features.js";
 
-const FEATURES = [
-  { icon: "handshake", title: "AI skill matching", text: "Get paired with people who can teach what you want — and learn what you can teach. A dating app for learning." },
-  { icon: "brain", title: "Your 24/7 AI coach", text: "Ask anything, get study plans, and upload your resume or code for instant, specific feedback." },
-  { icon: "video", title: "Live practice rooms", text: "Video sessions with screen-share and shared notes — practice with a real partner, not just an app." },
-  { icon: "flame", title: "Streaks, leagues & buddies", text: "Daily goals, weekly leagues, and a shared streak with a partner keep you showing up." },
-  { icon: "shieldCheck", title: "Get verified & certified", text: "Prove your skills with peer or AI assessments, and earn shareable course certificates." },
-  { icon: "cards", title: "AI flashcards & lessons", text: "Turn anything into spaced-repetition flashcards and AI-written daily lessons toward your goal." },
+// Each slot shows its first card whose feature is live, so the page never
+// advertises something held back for a later update (see features.js).
+const FEATURE_SLOTS = [
+  [{ icon: "handshake", title: "AI skill matching", text: "Get paired with people who can teach what you want — and learn what you can teach. A dating app for learning." }],
+  [{ icon: "brain", title: "Your 24/7 AI coach", text: "Ask anything, get a step-by-step study plan, and get unstuck any time of day." }],
+  [
+    { feature: "rooms", icon: "video", title: "Live practice rooms", text: "Video sessions with screen-share and shared notes — practice with a real partner, not just an app." },
+    { icon: "calendar", title: "1-on-1 practice sessions", text: "Book time with a real partner to practice together — not just another app you scroll." },
+  ],
+  [
+    { feature: "buddies", icon: "flame", title: "Streaks, leagues & buddies", text: "Daily goals, weekly leagues, and a shared streak with a partner keep you showing up." },
+    { icon: "flame", title: "Streaks & leagues", text: "Daily goals, XP, and weekly leagues keep you showing up — with a Monday recap of your progress." },
+  ],
+  [
+    { feature: "verify", icon: "shieldCheck", title: "Get verified & certified", text: "Prove your skills with peer or AI assessments, and earn shareable course certificates." },
+    { icon: "coin", title: "Earn by teaching", text: "Offer tutoring or courses on the marketplace and get paid straight to your bank." },
+  ],
+  [
+    { feature: "flashcards", icon: "cards", title: "AI flashcards & lessons", text: "Turn anything into spaced-repetition flashcards and AI-written daily lessons toward your goal." },
+    { icon: "bookOpen", title: "AI lessons & roadmap", text: "Tell us your goal and get a personal roadmap plus AI-written daily lessons to get there." },
+  ],
 ];
 
 const STEPS = [
@@ -19,6 +34,8 @@ const STEPS = [
 ];
 
 export default function Landing({ onSignup, onLogin }) {
+  const { enabled } = useFeatures();
+  const features = FEATURE_SLOTS.map((slot) => slot.find((c) => enabled(c.feature)));
   return (
     <div className="landing">
       <header className="landing-nav">
@@ -59,7 +76,11 @@ export default function Landing({ onSignup, onLogin }) {
             <div className="lhv-cta">Say hi</div>
           </div>
           <div className="lhv-chip lhv-chip-1"><Icon name="flame" size={15} /> 7-day streak</div>
-          <div className="lhv-chip lhv-chip-2"><Icon name="shieldCheck" size={15} /> Verified: React</div>
+          {enabled("verify") ? (
+            <div className="lhv-chip lhv-chip-2"><Icon name="shieldCheck" size={15} /> Verified: React</div>
+          ) : (
+            <div className="lhv-chip lhv-chip-2"><Icon name="calendar" size={15} /> Session booked</div>
+          )}
         </div>
       </section>
 
@@ -78,7 +99,7 @@ export default function Landing({ onSignup, onLogin }) {
       <section className="landing-features">
         <h2>Everything you need to actually follow through</h2>
         <div className="landing-feature-grid">
-          {FEATURES.map((f) => (
+          {features.map((f) => (
             <div key={f.title} className="landing-feature card">
               <span className="landing-feature-icon" aria-hidden="true"><Icon name={f.icon} size={26} /></span>
               <h3>{f.title}</h3>
