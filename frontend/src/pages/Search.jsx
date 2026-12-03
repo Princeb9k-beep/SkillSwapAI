@@ -4,9 +4,15 @@ import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { api } from "../api/client.js";
 import { EmptyState } from "../components/States.jsx";
+import { useFeatures } from "../features.js";
 
 export default function Search() {
   const navigate = useNavigate();
+  const { enabled } = useFeatures();
+  const extras = [
+    enabled("community") && ["communities to join", "communities"],
+    enabled("academy") && ["courses to take", "courses"],
+  ].filter(Boolean);
   const [q, setQ] = useState("");
   const [results, setResults] = useState(null);
   const [busy, setBusy] = useState(false);
@@ -36,13 +42,16 @@ export default function Search() {
   return (
     <section>
       <h1>Search</h1>
-      <p className="muted">Find people to learn from, communities to join, and courses to take.</p>
+      <p className="muted">
+        Find people to learn from
+        {extras.map(([phrase], i) => `${i === extras.length - 1 ? " and " : ", "}${phrase}`).join("")}.
+      </p>
 
       <form className="search-bar" onSubmit={run}>
         <input
           type="search"
           value={q}
-          placeholder="Search people, skills, communities, courses…"
+          placeholder={`Search ${["people", "skills", ...extras.map(([, noun]) => noun)].join(", ")}…`}
           onChange={(e) => setQ(e.target.value)}
           autoFocus
         />

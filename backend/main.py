@@ -34,6 +34,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.config import get_settings
 from app.database import dispose_engine, get_engine, get_sessionmaker
+from app.features import FeatureUnavailable, disabled_features, require_released
 from app.groq_client import init_groq
 from app.observability import configure_logging, init_sentry
 from app.redis_client import close_redis, init_redis
@@ -190,6 +191,11 @@ async def rate_limit_ai(request: Request, call_next):
 
 
 # --- Uniform error envelope (UX/UI Pro Max consistency) -------------------
+@app.exception_handler(FeatureUnavailable)
+async def feature_unavailable_handler(request: Request, exc: FeatureUnavailable):
+    return error(str(exc), status_code=status.HTTP_404_NOT_FOUND, code="feature_unavailable")
+
+
 @app.exception_handler(StarletteHTTPException)
 async def http_exception_handler(request: Request, exc: StarletteHTTPException):
     return error(str(exc.detail), status_code=exc.status_code, code="http_error")
@@ -218,7 +224,15 @@ async def unhandled_exception_handler(request: Request, exc: Exception):
 # --- API routes -----------------------------------------------------------
 # Registered BEFORE the SPA catch-all below so they always take precedence.
 app.include_router(health.router)
-app.include_router(academy.router)
+
+
+@app.get("/features", tags=["health"])
+async def features() -> object:
+    """Which built features are held back for a later update (public)."""
+    return ok(data={"disabled": disabled_features()})
+
+
+app.include_router(academy.router, dependencies=[require_released("academy")])
 app.include_router(auth.router)
 app.include_router(oauth.router)
 app.include_router(billing.router)
@@ -232,28 +246,28 @@ app.include_router(skills.router)
 app.include_router(matches.router)
 app.include_router(search.router)
 app.include_router(sessions.router)
-app.include_router(meetups.router)
+app.include_router(meetups.router, dependencies=[require_released("meetups")])
 app.include_router(messages.router)
 app.include_router(moderation.router)
 app.include_router(notifications.router)
-app.include_router(partnerships.router)
+app.include_router(partnerships.router, dependencies=[require_released("partners")])
 app.include_router(push.router)
 app.include_router(progress.router)
-app.include_router(communities.router)
-app.include_router(verification.router)
+app.include_router(communities.router, dependencies=[require_released("community")])
+app.include_router(verification.router, dependencies=[require_released("verify")])
 app.include_router(portfolio.router)
 app.include_router(reputation.router)
 app.include_router(marketplace.router)
 app.include_router(coach.router)
-app.include_router(scanner.router)
-app.include_router(challenges.router)
-app.include_router(buddies.router)
-app.include_router(certificates.router)
-app.include_router(feed.router)
-app.include_router(flashcards.router)
-app.include_router(twin.router)
-app.include_router(translate.router)
-app.include_router(rooms.router)
+app.include_router(scanner.router, dependencies=[require_released("scanner")])
+app.include_router(challenges.router, dependencies=[require_released("challenges")])
+app.include_router(buddies.router, dependencies=[require_released("buddies")])
+app.include_router(certificates.router, dependencies=[require_released("verify")])
+app.include_router(feed.router, dependencies=[require_released("feed")])
+app.include_router(flashcards.router, dependencies=[require_released("flashcards")])
+app.include_router(twin.router, dependencies=[require_released("twin")])
+app.include_router(translate.router, dependencies=[require_released("translate")])
+app.include_router(rooms.router, dependencies=[require_released("rooms")])
 app.include_router(roadmap.router)
 app.include_router(projects.router)
 app.include_router(resume.router)

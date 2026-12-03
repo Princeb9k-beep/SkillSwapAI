@@ -85,6 +85,10 @@ class Settings(BaseSettings):
     # to trigger the daily-reminder job. Empty -> the endpoint is admin-only.
     cron_secret: str = ""
 
+    # Held-back features to release (see app/features.py): comma-separated keys
+    # such as "twin,academy", or "all". Empty -> launch lineup only.
+    released_features: str = ""
+
     # --- OAuth sign-in (optional) ----------------------------------------
     # Set a provider's client id + secret to enable "Continue with …". Unset
     # providers simply don't appear. redirect_base defaults to frontend_url.

@@ -49,7 +49,10 @@ TOKEN_PACKS: list[dict] = [
     {"id": "large", "name": "Power", "tokens": 5000, "price_cents": 3500},
 ]
 
-# The catalog shown on the Plans page.
+# The catalog shown on the Plans page. A perk is either plain text or
+# (text, feature_key) when it depends on a feature that may be held back for a
+# later update (app/features.py) — those perks are only advertised once live.
+# A plan whose tier is itself a held-back feature ("elite") is hidden entirely.
 PLANS: list[dict] = [
     {
         "tier": "free",
@@ -58,11 +61,13 @@ PLANS: list[dict] = [
         "tagline": "Everything you need to start swapping skills.",
         "features": [
             "AI skill matching — up to 5 matches",
-            "Messaging, community & meetups",
-            "Daily lessons & challenges",
-            "Progress, XP & achievements",
-            "100 AI tokens / month (Coach, Scanner, Translate)",
-            "Skill Academy — free preview lessons",
+            "Messaging & 1-on-1 practice sessions",
+            ("Community groups & meetups", "community"),
+            "Daily AI lessons & a personal roadmap",
+            ("Daily practice challenges", "challenges"),
+            "Progress, XP, streaks & leagues",
+            "100 AI tokens / month (Coach, roadmaps & more)",
+            ("Skill Academy — free preview lessons", "academy"),
         ],
     },
     {
@@ -74,10 +79,10 @@ PLANS: list[dict] = [
         "features": [
             "Unlimited matching & ranking",
             "2,000 AI tokens / month + buyable top-ups",
-            "Video practice rooms",
-            "Full Skill Academy — all courses included",
-            "Resume builder & interview practice",
-            "Chat with any AI Twin",
+            "Resume builder, portfolio & interview practice",
+            ("Video practice rooms", "rooms"),
+            ("Full Skill Academy — all courses included", "academy"),
+            ("Chat with any AI Twin", "twin"),
         ],
     },
     {
@@ -87,15 +92,44 @@ PLANS: list[dict] = [
         "tagline": "Go pro, get verified, and stand out.",
         "features": [
             "Unlimited AI tokens — never run out",
-            "Train your own AI Twin",
-            "Skill verification badge",
+            ("Train your own AI Twin", "twin"),
+            ("Skill verification badge", "verify"),
             "20% off Marketplace & bookings",
-            "Company partnerships — priority access",
+            ("Company partnerships — priority access", "partners"),
             "Early access to new features",
             "Priority support",
         ],
     },
 ]
+
+
+def visible_plans() -> list[dict]:
+    """The plan catalog as users should see it right now: held-back tiers are
+    dropped and perks only list features that are live."""
+    from .features import is_enabled
+
+    out = []
+    for plan in PLANS:
+        if not is_enabled(plan["tier"]):
+            continue
+        perks = []
+        for perk in plan["features"]:
+            if isinstance(perk, tuple):
+                text, key = perk
+                if not is_enabled(key):
+                    continue
+                perks.append(text)
+            else:
+                perks.append(perk)
+        out.append({**plan, "features": perks})
+    return out
+
+
+def tier_available(tier: str) -> bool:
+    """Whether a tier can be subscribed to (it isn't held back)."""
+    from .features import is_enabled
+
+    return is_enabled(tier)
 
 
 def tier_of(user: User) -> str:

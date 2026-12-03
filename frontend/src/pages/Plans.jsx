@@ -66,7 +66,7 @@ function TokenWallet() {
         </span>
       </div>
       <p className="field-hint">
-        Every AI action — Coach, Scanner, Translate and more — costs 1 token.
+        Every AI action — Coach, roadmaps, lessons and more — costs 1 token.
       </p>
 
       {wallet.unlimited ? (
@@ -186,9 +186,8 @@ export default function Plans() {
     <section className="plans">
       <h1>Plans &amp; pricing</h1>
       <p className="muted">
-        Start free and level up when you're ready. Messaging, community, meetups, and daily
-        learning are always free — paid plans unlock the AI tools, video rooms, and the full
-        Skill Academy.
+        Start free and level up when you're ready. Matching, messaging, and daily learning
+        are always free — paid plans unlock unlimited matching, more AI, and career tools.
       </p>
       {isAdmin && (
         <p className="field-hint">You're an admin — treated as Elite for testing regardless of the plan below.</p>

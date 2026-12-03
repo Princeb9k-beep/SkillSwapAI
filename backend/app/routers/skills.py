@@ -7,6 +7,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..database import get_session
+from ..features import require_released
 from ..deps import get_current_user
 from ..models import Skill, User
 from ..responses import error, ok
@@ -16,7 +17,7 @@ from ..skill_catalog import SKILL_CATALOG
 router = APIRouter(prefix="/skills", tags=["skills"])
 
 
-@router.get("/discover")
+@router.get("/discover", dependencies=[require_released("discover")])
 async def discover_skills(
     user: User = Depends(get_current_user),
     session: AsyncSession = Depends(get_session),
